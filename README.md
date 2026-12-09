@@ -2,12 +2,13 @@
 
 A document-based student reviewer system. Students upload a study file and review only what that file contains. The project has an Express + MySQL backend (in `backend/`) and a React frontend (in `frontend/`), organized with the MVC architecture from the project proposal.
 
-**Last updated:** November 16, 2026
+**Last updated:** December 9, 2026
 
 ## Update log
 
 | Date | Part | What changed |
 | --- | --- | --- |
+| December 9, 2026 | Backend | Added file upload (PDF, DOCX, PPTX, TXT), text extraction into sections, section correction, and the local reviewer generator (summary, key points, flashcards) with search that returns "Not found in the file". New routes: `/api/files/*` and `PUT /api/sections/:id`. Added `npm test`. Node.js 20 or newer is now required. |
 | November 16, 2026 | Structure | Reorganized the repository into the MVC layout from the project proposal: `backend/` holds the Model, Controller, and routes, and `frontend/` holds the View. Files were only moved and their import paths updated. No feature, API endpoint, or npm command changed. |
 | November 1, 2026 | Frontend | Added the React + Vite app in `frontend/`: Register page, Log in page, and a protected Dashboard connected to the backend auth API. `npm run dev` now starts the backend and frontend together. |
 | October 28, 2026 | Backend | Added the MySQL database schema, the User model, and the AuthController (register, login, logout, profile) with JWT authentication and token revocation on logout. |
@@ -18,9 +19,11 @@ A document-based student reviewer system. Students upload a study file and revie
 | --- | --- | --- |
 | Backend: database, User model, auth API | Done | October 28, 2026 |
 | Frontend: register, login, dashboard | Done | November 1, 2026 |
-| File upload, reviewer, flashcards, quiz, progress | Not built yet | |
+| Backend: file upload, text extraction, reviewer generator, search | Done | December 9, 2026 |
+| Frontend: upload, reviewer, and flashcard pages | Not built yet | |
+| Quiz, progress tracking, OCR, listen mode, offline mode | Not built yet | |
 
-The database schema already defines study files, sections, flashcards, questions, and quiz attempts. The API does not expose routes for those features yet. Only `/api/health` and `/api/auth/*` are implemented, and the dashboard lists the other modules as "Not built yet".
+The database schema already defines questions and quiz attempts, but no routes use them yet.
 
 ## Project structure
 
@@ -32,14 +35,17 @@ application_group_3/
 │   ├── database/
 │   │   ├── schema.sql               MySQL schema (one table per Model)
 │   │   └── init.js                  setup script  ->  npm run db:init
-│   └── src/
-│       ├── models/                  MODEL       User.js (StudyFile, Section, Flashcard, Question, QuizAttempt go here)
-│       ├── controllers/             CONTROLLER  AuthController.js (File, Reviewer, Quiz, Progress go here)
-│       ├── routes/                  REST endpoints that map URLs to controllers
-│       ├── middleware/              request guards (JWT authentication)
-│       ├── config/                  database connection pool
-│       ├── app.js                   Express app setup
-│       └── server.js                server entry point
+│   ├── src/
+│   │   ├── models/                  MODEL       User, StudyFile, Section, Flashcard,
+│   │   │                                        TextExtractor (reads files), ReviewerGenerator (file-only rules)
+│   │   ├── controllers/             CONTROLLER  AuthController, FileController, ReviewerController
+│   │   ├── routes/                  REST endpoints that map URLs to controllers
+│   │   ├── middleware/              request guards (JWT authentication) and file upload (multer)
+│   │   ├── config/                  database connection pool
+│   │   ├── app.js                   Express app setup
+│   │   └── server.js                server entry point
+│   ├── tests/                       QA tests for the file-only rule  ->  npm test
+│   └── uploads/                     uploaded study files (created automatically, excluded from Git)
 ├── frontend/                        React + Vite app (View)
 │   └── src/
 │       ├── views/                   VIEW        Login, Register, Dashboard pages
@@ -59,15 +65,15 @@ application_group_3/
 
 | Layer | Folder | Role | Currently built |
 | --- | --- | --- | --- |
-| Model | `backend/src/models/`, `backend/database/` | Data and business rules | `User` model, full database schema |
+| Model | `backend/src/models/`, `backend/database/` | Data and business rules | `User`, `StudyFile`, `Section`, `Flashcard`, `TextExtractor`, `ReviewerGenerator`, full database schema |
 | View | `frontend/src/views/`, `frontend/src/components/` | What the student sees; no business logic | Register, Log in, Dashboard |
-| Controller | `backend/src/controllers/`, `backend/src/routes/` | Receives requests, calls the Model, returns the result to the View | `AuthController` and `/api/auth/*` routes |
+| Controller | `backend/src/controllers/`, `backend/src/routes/` | Receives requests, calls the Model, returns the result to the View | `AuthController`, `FileController`, `ReviewerController`; `/api/auth/*`, `/api/files/*`, `/api/sections/*` routes |
 
 Request flow: a view calls the API through `frontend/src/services/api.js`, the route sends the request to a controller, the controller calls the model, and the model reads or writes MySQL. The controller returns JSON and the view displays it.
 
 ## Requirements
 
-- Node.js 18 or newer and npm
+- Node.js 20 or newer and npm (the PDF reader needs Node.js 20)
 - MySQL 8 or later, running and reachable with the credentials you configure below
 
 ## Quick start on Windows
@@ -120,9 +126,9 @@ Each teammate must start their own MySQL server (XAMPP, Laragon, or MySQL Instal
 
 ## Backend
 
-**Last updated:** October 28, 2026
+**Last updated:** December 9, 2026
 
-An Express REST API backed by MySQL. It provides a health check and user registration, login, logout, and profile endpoints.
+An Express REST API backed by MySQL. It provides a health check; user registration, login, logout, and profile endpoints; file upload with text extraction; and the reviewer generator.
 
 To run the backend alone, use `npm run dev:server` (with file watching) or `npm start`.
 
@@ -251,6 +257,93 @@ Invoke-RestMethod `
 
 Use an email address not already registered, or registration will return `409`.
 
+### Files, sections, and the reviewer
+
+All routes below require the bearer token header. A student can only see and change their own files; another student's file or section returns `404`.
+
+**How the reviewer is built (file-only rule).** Everything runs on the local server with no internet and no outside AI. The generator in `backend/src/models/ReviewerGenerator.js` only copies sentences and phrases from the section it is working on. It finds definitions (`X is a ...`, `X refers to ...`, `Term: meaning`, `... is called X`), acronyms written out in the file (`Local Area Network (LAN)`), and important sentences scored by how often their words appear in the section. Before an item is saved, it is checked against the section text, and any item without a matching passage is discarded. Each flashcard has a `source` with its section and page (or slide) number. The same text always produces the same reviewer.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| `POST` | `/api/files` | Upload one file and extract its text into sections |
+| `GET` | `/api/files` | List the student's files |
+| `GET` | `/api/files/:id` | One file with its extracted sections (the preview) |
+| `DELETE` | `/api/files/:id` | Delete the file, its sections, and everything generated from it |
+| `PUT` | `/api/sections/:id` | Correct a section's extracted text |
+| `POST` | `/api/files/:id/generate` | Generate the summary, key points, and flashcards |
+| `GET` | `/api/files/:id/reviewer` | Get the generated reviewer |
+| `GET` | `/api/files/:id/search?q=term` | Find a term in the file |
+
+#### `POST /api/files`
+
+Send `multipart/form-data` with the file in a field named `file`. Supported types: PDF, DOCX, PPTX, and TXT, up to 20 MB (change with `MAX_UPLOAD_MB` in `.env`). The text is split into sections at the file's headings (Word heading styles or bold headings, larger PDF text, one section per PowerPoint slide including speaker notes). Repeated PDF headers, footers, and page numbers are removed.
+
+Success: `201 Created` with `file` (status `extracted`) and its `sections` (`id`, `position`, `heading`, `pageNumber`, `content`). `pageNumber` is the PDF page or the slide number; it is `null` for DOCX and TXT.
+
+Common errors: `400` no file or more than one file; `413` file too large; `415` unsupported type; `422` the file is damaged, password-protected, a fake of its extension, or has no selectable text (a scanned PDF; OCR is not built yet).
+
+#### `PUT /api/sections/:id`
+
+Request: `{ "content": "corrected text", "heading": "optional new heading or null" }`. Content is required, up to 16,000 characters.
+
+If the reviewer was already generated, that section's summary, key points, and flashcards are removed and the file goes back to status `extracted`, so old content made from the uncorrected text is never shown. Generate again after correcting.
+
+#### `POST /api/files/:id/generate`
+
+Builds the reviewer for every section and replaces any earlier one. The file's status becomes `generated`. Returns the same body as `GET /api/files/:id/reviewer`.
+
+#### `GET /api/files/:id/reviewer`
+
+```json
+{
+  "file": { "id": 1, "originalName": "cells.docx", "fileType": "docx", "status": "generated", "sectionCount": 2, "uploadedAt": "..." },
+  "sections": [
+    {
+      "id": 5, "fileId": 1, "position": 1, "heading": "Lesson 1: The Cell", "pageNumber": null,
+      "summary": "The cell is the basic unit of life. A group of similar cells that work together is called a tissue.",
+      "keyPoints": ["All living organisms are made up of one or more cells.", "Tissues combine to form organs."]
+    }
+  ],
+  "flashcards": [
+    { "id": 9, "type": "definition", "front": "Tissue", "back": "A group of similar cells that work together.",
+      "source": { "sectionId": 5, "heading": "Lesson 1: The Cell", "pageNumber": null } },
+    { "id": 10, "type": "term", "front": "DNA", "back": "Deoxyribonucleic Acid", "source": { "...": "..." } },
+    { "id": 11, "type": "fact", "front": "Robert Hooke first observed cells in _____ using a simple microscope.", "back": "1665", "source": { "...": "..." } }
+  ]
+}
+```
+
+Flashcard types: `definition` (front: term, back: meaning), `term` (front: acronym, back: full name), and `fact` (front: a sentence from the file with a blank, back: the missing word).
+
+Returns `409` if the reviewer has not been generated yet, or a section was corrected after it was generated.
+
+#### `GET /api/files/:id/search?q=term`
+
+Case-insensitive, whole-word search (a singular word also finds its plural) through the file's headings and text. Works before generating too.
+
+Found: `200 OK` with `found: true`, `totalMatches`, `sectionCount`, up to 50 `matches` (`sectionId`, `heading`, `pageNumber`, `matchCount`, `snippets`), and up to 50 `flashcards` that mention the term.
+
+Not in the file: `200 OK`
+
+```json
+{ "query": "photosynthesis", "found": false, "message": "Not found in the file", "matches": [], "flashcards": [] }
+```
+
+### Example: upload, generate, and search (PowerShell)
+
+PowerShell 7 or newer is needed for `-Form`. `$headers` comes from the register example above.
+
+```powershell
+$file = Invoke-RestMethod -Uri "http://localhost:5000/api/files" -Method Post -Headers $headers `
+  -Form @{ file = Get-Item ".\handout.pdf" }
+$id = $file.file.id
+
+Invoke-RestMethod -Uri "http://localhost:5000/api/files/$id/generate" -Method Post -Headers $headers
+Invoke-RestMethod -Uri "http://localhost:5000/api/files/$id/search?q=photosynthesis" -Headers $headers
+```
+
+In Postman, choose Body → form-data, set the key to `file`, and change its type from Text to File.
+
 ## Frontend
 
 **Last updated:** November 1, 2026
@@ -284,6 +377,7 @@ npm run dev:client
 | `npm install` | Install the backend dependencies |
 | `npm install --prefix frontend` | Install the frontend dependencies |
 | `npm run db:init` | Create the configured database and tables from `backend/database/schema.sql` |
+| `npm test` | Run the QA tests for text extraction and the file-only reviewer rules (no database needed) |
 | `npm run dev` | Run the backend and frontend together |
 | `npm run dev:server` | Run only the backend, with Node's file watcher |
 | `npm run dev:client` | Run only the frontend |
@@ -305,6 +399,9 @@ npm run dev:client
 - **`'vite' is not recognized`:** The frontend packages are not installed. Run `npm install --prefix frontend`.
 - **`'concurrently' is not recognized`:** Run `npm install` in the project root.
 - **"Cannot reach the server" on the login page:** The backend is not running, or it is not on port 5000.
+- **`422` "No selectable text was found in this PDF":** The PDF is a scan or a photo. Scanned file reading (OCR) is not built yet; use a PDF with selectable text.
+- **Extracted sections are split in the wrong places:** Correct the text with `PUT /api/sections/:id`. Using Word heading styles (Heading 1, Heading 2) in DOCX files gives the cleanest sections.
+- **`SyntaxError` or `Cannot find module 'pdfjs-dist/...'` when uploading a PDF:** Update to Node.js 20 or newer and run `npm install` again.
 - **CORS error in the browser console:** The frontend must run on port 5173, or `CLIENT_ORIGIN` in `.env` must match the address in your browser. Restart the backend after changing `.env`.
 
 ## License
