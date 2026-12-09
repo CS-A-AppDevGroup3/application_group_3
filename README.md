@@ -2,12 +2,16 @@
 
 A document-based student reviewer system. Students upload a study file and review only what that file contains. The project has an Express + MySQL backend (in `backend/`) and a React frontend (in `frontend/`), organized with the MVC architecture from the project proposal.
 
-**Last updated:** December 9, 2026
+**Last updated:** December 10, 2026
 
 ## Update log
 
 | Date | Part | What changed |
 | --- | --- | --- |
+<<<<<<< Updated upstream
+=======
+| December 10, 2026 | Frontend | Added the file pages: My files (upload and list), the extracted text editor, the reviewer page with search, and the flip-card flashcard page. Every summary, key point, and flashcard shows its source. `api()` in `services/api.js` can now send files. The dashboard shows recent files. Works on phones. |
+>>>>>>> Stashed changes
 | December 9, 2026 | Backend | Added file upload (PDF, DOCX, PPTX, TXT), text extraction into sections, section correction, and the local reviewer generator (summary, key points, flashcards) with search that returns "Not found in the file". New routes: `/api/files/*` and `PUT /api/sections/:id`. Added `npm test`. Node.js 20 or newer is now required. |
 | November 16, 2026 | Structure | Reorganized the repository into the MVC layout from the project proposal: `backend/` holds the Model, Controller, and routes, and `frontend/` holds the View. Files were only moved and their import paths updated. No feature, API endpoint, or npm command changed. |
 | November 1, 2026 | Frontend | Added the React + Vite app in `frontend/`: Register page, Log in page, and a protected Dashboard connected to the backend auth API. `npm run dev` now starts the backend and frontend together. |
@@ -20,8 +24,13 @@ A document-based student reviewer system. Students upload a study file and revie
 | Backend: database, User model, auth API | Done | October 28, 2026 |
 | Frontend: register, login, dashboard | Done | November 1, 2026 |
 | Backend: file upload, text extraction, reviewer generator, search | Done | December 9, 2026 |
+<<<<<<< Updated upstream
 | Frontend: upload, reviewer, and flashcard pages | Not built yet | |
 | Quiz, progress tracking, OCR, listen mode, offline mode | Not built yet | |
+=======
+| Frontend: upload, file list, text editor, reviewer, flashcards | Done | December 9, 2026 |
+| Quiz, progress tracking, OCR, listen mode, offline mode (backend and frontend) | Not built yet | |
+>>>>>>> Stashed changes
 
 The database schema already defines questions and quiz attempts, but no routes use them yet.
 
@@ -48,8 +57,10 @@ application_group_3/
 │   └── uploads/                     uploaded study files (created automatically, excluded from Git)
 ├── frontend/                        React + Vite app (View)
 │   └── src/
-│       ├── views/                   VIEW        Login, Register, Dashboard pages
-│       ├── components/              reusable interface pieces (AuthShell)
+│       ├── views/                   VIEW        Login, Register, Dashboard, Files, FileEditor, Reviewer, Flashcards
+│       ├── components/              reusable interface pieces (AuthShell, AppShell, SectionEditor, SourceLabel, ...)
+│       ├── hooks/                   useReviewer (loads the generated reviewer)
+│       ├── utils/                   labels and formatting helpers
 │       ├── context/                 session state shared by the views (AuthContext)
 │       ├── services/                API client that calls the backend (api.js)
 │       ├── App.jsx                  routes and access guards
@@ -66,7 +77,11 @@ application_group_3/
 | Layer | Folder | Role | Currently built |
 | --- | --- | --- | --- |
 | Model | `backend/src/models/`, `backend/database/` | Data and business rules | `User`, `StudyFile`, `Section`, `Flashcard`, `TextExtractor`, `ReviewerGenerator`, full database schema |
+<<<<<<< Updated upstream
 | View | `frontend/src/views/`, `frontend/src/components/` | What the student sees; no business logic | Register, Log in, Dashboard |
+=======
+| View | `frontend/src/views/`, `frontend/src/components/` | What the student sees; no business logic | Register, Log in, Dashboard, My files, text editor, Reviewer, Flashcards |
+>>>>>>> Stashed changes
 | Controller | `backend/src/controllers/`, `backend/src/routes/` | Receives requests, calls the Model, returns the result to the View | `AuthController`, `FileController`, `ReviewerController`; `/api/auth/*`, `/api/files/*`, `/api/sections/*` routes |
 
 Request flow: a view calls the API through `frontend/src/services/api.js`, the route sends the request to a controller, the controller calls the model, and the model reads or writes MySQL. The controller returns JSON and the view displays it.
@@ -346,7 +361,7 @@ In Postman, choose Body → form-data, set the key to `file`, and change its typ
 
 ## Frontend
 
-**Last updated:** November 1, 2026
+**Last updated:** December 9, 2026
 
 A React app built with Vite, in the `frontend/` folder. It talks to the backend through `http://localhost:5000/api`. To use a different address, copy `frontend\.env.example` to `frontend\.env` and change `VITE_API_URL`.
 
@@ -357,8 +372,25 @@ A React app built with Vite, in the `frontend/` folder. It talks to the backend 
 | Register | `/register` | Logged-out visitors |
 | Log in | `/login` | Logged-out visitors |
 | Dashboard | `/dashboard` | Logged-in students only |
+| My files (upload and file list) | `/files` | Logged-in students only |
+| Extracted text editor | `/files/:id` | Logged-in students only |
+| Reviewer (summary, key points, search) | `/files/:id/reviewer` | Logged-in students only |
+| Flashcards | `/files/:id/flashcards` | Logged-in students only |
 
 The session token is kept in the browser, so a page refresh keeps you logged in. Log out revokes the token on the server.
+
+### How a student uses the file pages
+
+1. **My files:** choose or drop a PDF, DOCX, PPTX, or TXT file and press **Upload and read file**. The file list below shows each file's status, with **Delete** (it asks to confirm first).
+2. **Extracted text editor:** the file is split into sections. Open a section to correct its heading or text, then **Save changes**. **Generate reviewer** is disabled while there are unsaved edits.
+3. **Reviewer:** each section's summary and key points. Every summary and key point has a **Source** label with the section heading and the page (PDF) or slide (PPTX); click it to open that section's text. The search box shows where a term appears, or "Not found in the file".
+4. **Flashcards:** tap a card (or press **Flip**) to see the answer, then **Next**. Filter by definitions, acronyms, or facts, or shuffle. Each card shows its source. On a phone, the Back, Flip, and Next buttons stay at the bottom of the screen.
+
+If a section is corrected after the reviewer was generated, the reviewer and flashcards pages ask the student to generate again, so old content made from the uncorrected text is never shown.
+
+### How the frontend talks to the backend
+
+Views never write URLs or call `fetch`. They use `api()` and the `fileApi` helpers in `frontend/src/services/api.js`. `api()` sends a plain object as JSON and a `FormData` object as a file upload (the browser sets the multipart header itself). It throws an `Error` with `.status`, `.code`, and `.fieldErrors` when a request fails.
 
 ### Run the frontend alone
 
