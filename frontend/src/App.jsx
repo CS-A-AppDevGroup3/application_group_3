@@ -3,6 +3,10 @@ import { useAuth } from './context/AuthContext';
 import Login from './views/Login.jsx';
 import Register from './views/Register.jsx';
 import Dashboard from './views/Dashboard.jsx';
+import Files from './views/Files.jsx';
+import FileEditor from './views/FileEditor.jsx';
+import Reviewer from './views/Reviewer.jsx';
+import Flashcards from './views/Flashcards.jsx';
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -22,6 +26,10 @@ export default function App() {
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
       <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
+      <Route path="/files" element={<Protected><Files /></Protected>} />
+      <Route path="/files/:id" element={<Protected><FileEditor /></Protected>} />
+      <Route path="/files/:id/reviewer" element={<Protected><Reviewer /></Protected>} />
+      <Route path="/files/:id/flashcards" element={<Protected><Flashcards /></Protected>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
   );
